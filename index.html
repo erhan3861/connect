@@ -1,67 +1,473 @@
-<!DOCTYPE html>
-<html>
-  <head>
-    <meta content="text/html;charset=utf-8" http-equiv="Content-Type">
-    <title>Beaver Games : Connect</title>
-    <link rel="stylesheet" href="common/style.css">
-    <script src="common/utils.js"></script>
-    <script src="connect.js"></script>
-    <style>
-      #difficulty {
-        float: right;
-      }
-      #canvasDiv {
-        text-align: center;
-      }
-      #start {
-        border: 1px solid #ccc;
-        border-radius: 5px;
-        font-size: large;
-        margin: 165px auto;
-        padding: 20px;
-        width: 123px;
-        display: none;
-      }
-      #start:hover {
-        border: 1px solid #000;
-      }
-      #startDiv {
-        margin-left: -8px;
-        position: absolute;
-        width: 100%;
-      }
-      #instructions {
-        font-size: small;
-        font-style: italic;
-        text-align: center;
-      }
-    </style>
-  </head>
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Coonect</title>
+  <style>
+    body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif;background:#f6f7fb;color:#222;}
+    .bar{
+      position:sticky; top:0; z-index:5;
+      display:flex; gap:12px; align-items:center; justify-content:space-between;
+      padding:12px 14px; background:rgba(255,255,255,.9); backdrop-filter:blur(8px);
+      border-bottom:1px solid #e9e9ee;
+    }
+    .brand{display:flex;flex-direction:column;gap:2px}
+    .brand b{font-size:15px}
+    .brand span{font-size:12px;color:#666}
+    .controls{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:flex-end}
+    .pill{
+      display:inline-flex;align-items:center;gap:8px;
+      padding:8px 10px;border-radius:999px;background:#f7f7fb;border:1px solid #e9e9ee;
+      font-size:12px;color:#333;
+    }
+    select{
+      border:1px solid #ddd;border-radius:10px;padding:7px 10px;font-size:13px;background:#fff;
+    }
+    button{
+      border:0;border-radius:12px;padding:10px 14px;font-weight:700;cursor:pointer;
+      box-shadow:0 6px 14px rgba(0,0,0,.08);
+    }
+    button.primary{background:#6c5dd3;color:#fff;}
+    button.ghost{background:#f3f4f8;color:#222;}
+    .wrap{padding:16px;display:flex;justify-content:center}
+    .card{
+      width:min(980px,100%);
+      background:#fff;border:1px solid #e9e9ee;border-radius:18px;
+      box-shadow:0 10px 30px rgba(0,0,0,.06);
+      padding:14px;
+      overflow:auto;
+    }
+    canvas{display:block;margin:auto;border-radius:12px;background:#fff}
+    .help{margin-top:10px;color:#666;font-size:12px;line-height:1.45}
+    body.shake{
+      animation: shake .82s cubic-bezier(.36,.07,.19,.97) both;
+      transform: translate(0,0);
+    }
+    @keyframes shake{
+      10%,90%{transform:translate(-1px,0)}
+      20%,80%{transform:translate(2px,-2px)}
+      30%,50%,70%{transform:translate(-4px,0)}
+      40%,60%{transform:translate(4px,2px)}
+    }
+  </style>
+</head>
 
-  <body>
-    <select id="difficulty">
-      <option value=0>Easy</option>
-      <option value=1>Normal</option>
-      <option value=2>Hard</option>
-    </select>
-    <h1><a href="../">Beaver Games</a> : Connect</h1>
-
-    <div id="startDiv">
-      <button id="start">
-        <div>Start</div>
-      </button>
+<body>
+  <div class="bar">
+    <div class="brand">
+      <b>🔗 Connect (Tek Dosya)</b>
+      <span>Zorluk değişince sayfa yenilenmeden aynı sayfada yeniden başlar.</span>
     </div>
 
-    <div id="canvasDiv">
+    <div class="controls">
+      <span class="pill">Zorluk:
+        <select id="difficulty" aria-label="Zorluk">
+          <option>Kolay</option>
+          <option>Orta</option>
+          <option>Zor</option>
+        </select>
+      </span>
+
+      <span class="pill">Olası Hamle: <b id="possibleMoves">0</b></span>
+
+      <button id="start" class="primary" type="button" style="display:none;">Yeniden Başlat</button>
+      <button id="restartNow" class="ghost" type="button">Restart</button>
+    </div>
+  </div>
+
+  <div class="wrap">
+    <div class="card">
       <canvas id="canvas"></canvas>
+      <div class="help">
+        İpucu: Aynı harf/numarayı eşleştir. Aradaki yol sadece boş karelerden geçebilir ve en fazla <b>2 köşe</b> yapabilir.<br/>
+        Oyun bitince “Yeniden Başlat” butonu çıkar. (Enter/Space ile de başlatabilirsin.)
+      </div>
     </div>
+  </div>
 
-    <div id="instructions">
-      Match similar characters that may be connected with up to three lines.
-      Possible moves: <span id="possibleMoves">0</span>
-    </div>
+<script>
+/**
+ * Connect - single file
+ * Difficulty switch without page refresh.
+ */
+'use strict';
 
-    <audio id="crash" src="../common/crash.mp3"></audio>
-    <audio id="win" src="../common/win.mp3"></audio>
-  </body>
+// Height times width (not counting borders) should be even.
+// For Easy/Normal/Hard modes.
+var HEIGHTS = [5, 7, 9];
+var WIDTHS  = [8, 12, 16];
+// Number of rows (plus a border top and bottom).
+var HEIGHT;
+// Number of columns (plus a border left and right).
+var WIDTH;
+
+// List of hues for numbers in Easy mode.
+var HUES_EASY = [5, 30, 50, 120, 180, 210, 240, 260, 290, 325];
+
+var COLOURS_NUMERIC_HARD = [
+  '#333', '#444', '#555', '#666', '#777', '#888', '#999', '#aaa', '#bbb', '#ccc'
+];
+
+// List of characters for Easy mode.
+var CHARACTERS_NUMERIC = '0123456789';
+// List of characters for Normal and Hard modes.
+var CHARACTERS_ALPHA = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+
+// List of colours and characters to be used.
+var COLOURS, CHARACTERS;
+
+// Height and width of one cell.
+var CELL_SIZE = 50;
+
+// 2D array for the board.
+var board = [];
+
+// X/Y coordinates of currently selected cell.
+var selected = null;
+
+// Maximum number of corners that the connection path may have.
+var MAX_PATH_CORNERS = 2;
+
+// X/Y deltas for each direction.
+var deltas = [[-1,0],[1,0],[0,-1],[0,1]];
+
+// ---------- Tiny sound (no external files) ----------
+var audioCtx = null;
+function tone(kind) {
+  try {
+    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    var o = audioCtx.createOscillator();
+    var g = audioCtx.createGain();
+    o.type = 'sine';
+    o.frequency.value = (kind === 'win') ? 820 : (kind === 'crash' ? 140 : 520);
+    g.gain.value = 0.08;
+    o.connect(g); g.connect(audioCtx.destination);
+    o.start();
+    var dur = (kind === 'win') ? 0.15 : 0.22;
+    g.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + dur);
+    o.stop(audioCtx.currentTime + dur);
+  } catch(e) {}
+}
+
+// ---------- Storage ----------
+function getSavedDifficulty() {
+  var m = document.cookie.match(/(?:^|;\s*)difficulty=([012])/);
+  if (m) return Number(m[1]);
+  try {
+    var v = localStorage.getItem('difficulty');
+    if (v === '0' || v === '1' || v === '2') return Number(v);
+  } catch(e) {}
+  return 0;
+}
+function saveDifficulty(d) {
+  document.cookie = 'difficulty=' + d + '; path=/; max-age=' + (60*60*24*365);
+  try { localStorage.setItem('difficulty', String(d)); } catch(e) {}
+}
+
+// ---------- Init ----------
+function init() {
+  var canvas = document.getElementById('canvas');
+  canvas.addEventListener('click', onClick);
+
+  document.getElementById('start').addEventListener('click', startGame);
+  document.getElementById('restartNow').addEventListener('click', function(){
+    startGame(); // immediate restart
+  });
+  document.addEventListener('keypress', keyPress);
+
+  var diffSelect = document.getElementById('difficulty');
+  var d = getSavedDifficulty();
+  diffSelect.selectedIndex = d;
+
+  // Apply + start (no refresh)
+  configureDifficulty(d);
+
+  // Change difficulty live (no refresh)
+  diffSelect.addEventListener('change', function(){
+    var nd = this.selectedIndex; // 0/1/2
+    saveDifficulty(nd);
+    configureDifficulty(nd);     // resizes canvas + restarts
+  });
+}
+window.addEventListener('load', init);
+
+// ---------- Difficulty config (NO PAGE REFRESH) ----------
+function configureDifficulty(difficulty) {
+  var SATURATION = 0.8;
+  var VALUE = 0.8 * 256;
+
+  if (difficulty === 0) {
+    COLOURS = [];
+    for (var i = 0; i < HUES_EASY.length; i++) {
+      COLOURS.push(hsvToHex(HUES_EASY[i], SATURATION, VALUE));
+    }
+    CHARACTERS = CHARACTERS_NUMERIC;
+  } else {
+    COLOURS = [];
+    for (var j = 0; j < CHARACTERS_ALPHA.length; j++) {
+      COLOURS.push(hsvToHex(j / CHARACTERS_ALPHA.length * 360, SATURATION, VALUE));
+    }
+    CHARACTERS = CHARACTERS_ALPHA;
+    if (difficulty === 2) {
+      COLOURS = COLOURS.concat(COLOURS_NUMERIC_HARD);
+      CHARACTERS += CHARACTERS_NUMERIC;
+    }
+  }
+
+  // Set size, and add border around the board for path routing.
+  HEIGHT = HEIGHTS[difficulty] + 2;
+  WIDTH  = WIDTHS[difficulty] + 2;
+
+  // Resize canvas (also clears)
+  var canvas = document.getElementById('canvas');
+  canvas.setAttribute('height', HEIGHT * CELL_SIZE);
+  canvas.setAttribute('width',  WIDTH  * CELL_SIZE);
+
+  selected = null;
+  startGame();
+}
+
+// ---------- Game core ----------
+function initBoard() {
+  var emptyCells = [];
+  board.length = 0;
+  for (var y = 0; y < HEIGHT; y++) {
+    board[y] = [];
+    for (var x = 0; x < WIDTH; x++) {
+      board[y][x] = -1;
+      if (x > 0 && y > 0 && x < WIDTH - 1 && y < HEIGHT - 1) {
+        emptyCells.push({x:x, y:y});
+      }
+    }
+  }
+  shuffle(emptyCells);
+  for (var i = 0; i < emptyCells.length; i += 2) {
+    var colour = Math.floor(Math.random() * COLOURS.length);
+    var cell1 = emptyCells[i];
+    var cell2 = emptyCells[i + 1];
+    if (cell1 && cell2) {
+      board[cell1.y][cell1.x] = colour;
+      board[cell2.y][cell2.x] = colour;
+    }
+  }
+}
+
+function drawBoard() {
+  var canvas = document.getElementById('canvas');
+  canvas.width = canvas.width; // clear
+  var ctx = canvas.getContext('2d');
+  ctx.font = '36px monospace';
+
+  for (var y = 0; y < HEIGHT; y++) {
+    for (var x = 0; x < WIDTH; x++) {
+      var colour = board[y][x];
+      ctx.fillStyle = (colour === -1) ? '#fff' : COLOURS[colour];
+      var xy = cellCoordinates(x, y);
+      ctx.fillRect(xy.x - CELL_SIZE/2 - 1, xy.y - CELL_SIZE/2 - 1, CELL_SIZE - 2, CELL_SIZE - 2);
+
+      // small dot grid
+      ctx.fillStyle = '#bbb';
+      ctx.fillRect(xy.x - CELL_SIZE/2 - 3, xy.y - CELL_SIZE/2 - 3, 2, 2);
+
+      if (colour !== -1) {
+        var character = CHARACTERS[colour];
+        if ((x + y + colour) % 2) character = character.toLowerCase();
+        ctx.fillStyle = '#fff';
+        ctx.fillText(character, xy.x - 12, xy.y + 10);
+      }
+    }
+  }
+
+  if (selected) {
+    ctx.strokeStyle = '#ccc';
+    ctx.lineWidth = 5;
+    var sxy = cellCoordinates(selected.x, selected.y);
+    ctx.strokeRect(sxy.x - CELL_SIZE/2 - 1, sxy.y - CELL_SIZE/2 - 1, CELL_SIZE - 2, CELL_SIZE - 2);
+  }
+}
+
+function showStart() {
+  drawBoard();
+  document.body.className = '';
+  var startButton = document.getElementById('start');
+  startButton.style.display = 'block';
+}
+
+function startGame() {
+  var startButton = document.getElementById('start');
+  startButton.style.display = 'none';
+  document.body.className = '';
+  selected = null;
+  initBoard();
+  drawBoard();
+  checkMoves();
+}
+
+function drawPath(path) {
+  var canvas = document.getElementById('canvas');
+  var ctx = canvas.getContext('2d');
+  var point = cellCoordinates(path[0].x, path[0].y);
+  ctx.beginPath();
+  ctx.moveTo(point.x, point.y);
+  for (var i = 1; i < path.length; i++) {
+    point = cellCoordinates(path[i].x, path[i].y);
+    ctx.lineTo(point.x, point.y);
+  }
+  ctx.strokeStyle = '#888';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+}
+
+function cellCoordinates(x, y) {
+  return { x: (x + 0.5) * CELL_SIZE, y: (y + 0.5) * CELL_SIZE };
+}
+
+function onClick(e) {
+  var element = document.getElementById('canvas');
+  var rect = element.getBoundingClientRect();
+  var x = Math.floor((e.clientX - rect.left) / CELL_SIZE);
+  var y = Math.floor((e.clientY - rect.top) / CELL_SIZE);
+
+  var path; // keep function-scoped
+
+  var isLiveCell = isValidCoords(x, y) && (board[y][x] !== -1);
+  if (!selected && isLiveCell) {
+    selected = {x:x, y:y};
+  } else {
+    if (isLiveCell) {
+      if (board[selected.y][selected.x] === board[y][x] &&
+          !(selected.x === x && selected.y === y)) {
+        path = findPath(selected.x, selected.y, x, y);
+        if (path) {
+          board[selected.y][selected.x] = -1;
+          board[y][x] = -1;
+          checkMoves();
+          tone('ok');
+        }
+      }
+    }
+    selected = null;
+  }
+
+  drawBoard();
+  if (path) drawPath(path);
+}
+
+function isValidCoords(x, y) {
+  return x >= 0 && y >= 0 && x < WIDTH && y < HEIGHT;
+}
+
+function checkMoves() {
+  var groups = [];
+  for (var y = 1; y < HEIGHT - 1; y++) {
+    for (var x = 1; x < WIDTH - 1; x++) {
+      var colour = board[y][x];
+      if (colour === -1) continue;
+      if (!groups[colour]) groups[colour] = [];
+      groups[colour].push({x:x, y:y});
+    }
+  }
+
+  var count = 0;
+  if (groups.length) {
+    for (var g = 0; g < groups.length; g++) {
+      var group = groups[g];
+      if (!group) continue;
+      for (var i = 0; i < group.length - 1; i++) {
+        for (var j = i + 1; j < group.length; j++) {
+          if (findPath(group[i].x, group[i].y, group[j].x, group[j].y)) {
+            count++;
+          }
+        }
+      }
+    }
+    if (count === 0) {
+      // groups exist but no paths
+      tone('crash');
+      document.body.className = 'shake';
+      setTimeout(showStart, 1000);
+    }
+  } else {
+    // cleared board
+    tone('win');
+    setTimeout(showStart, 900);
+  }
+  document.getElementById('possibleMoves').textContent = count;
+}
+
+// Find a path from x1/y1 to x2/y2. Limited by MAX_PATH_CORNERS.
+// Only navigate across empty cells. Breadth-first search.
+function findPath(x1, y1, x2, y2) {
+  var queue = [];
+  queue.push({path:[{x:x1,y:y1}], corners: MAX_PATH_CORNERS});
+  while (queue.length) {
+    var state = queue.shift();
+    var xy = state.path[state.path.length - 1];
+    var newCorners = state.corners - 1;
+    for (var i = 0; i < deltas.length; i++) {
+      var newPath = state.path.slice();
+      var cursorX = xy.x;
+      var cursorY = xy.y;
+      while (true) {
+        cursorX += deltas[i][0];
+        cursorY += deltas[i][1];
+        newPath.push({x:cursorX, y:cursorY});
+
+        if (!isValidCoords(cursorX, cursorY)) break;
+        if (cursorX === x2 && cursorY === y2) return newPath;
+        if (board[cursorY][cursorX] !== -1) break;
+
+        if (newCorners >= 0) queue.push({path: newPath.slice(), corners: newCorners});
+      }
+    }
+  }
+  return null;
+}
+
+// Restart with Enter/Space only when start button is visible
+function keyPress(e) {
+  var startButton = document.getElementById('start');
+  if (startButton.style.display === 'block' && (e.key === 'Enter' || e.key === ' ')) {
+    startGame();
+    e.preventDefault();
+  }
+}
+
+// Randomize array in place.
+function shuffle(arr) {
+  for (var i = arr.length - 1; i > 0; i--) {
+    var j = Math.floor(Math.random() * (i + 1));
+    var tmp = arr[i]; arr[i] = arr[j]; arr[j] = tmp;
+  }
+}
+
+// HSV to Hex
+function hsvToHex(h, s, v) {
+  var red=0, green=0, blue=0;
+  if (s == 0) {
+    red = green = blue = v;
+  } else {
+    var sextant = Math.floor(h / 60);
+    var remainder = (h / 60) - sextant;
+    var val1 = v * (1 - s);
+    var val2 = v * (1 - (s * remainder));
+    var val3 = v * (1 - (s * (1 - remainder)));
+    switch (sextant) {
+      case 1: red=val2; green=v;    blue=val1; break;
+      case 2: red=val1; green=v;    blue=val3; break;
+      case 3: red=val1; green=val2; blue=v;    break;
+      case 4: red=val3; green=val1; blue=v;    break;
+      case 5: red=v;    green=val1; blue=val2; break;
+      case 6:
+      case 0: red=v;    green=val3; blue=val1; break;
+    }
+  }
+  red = Math.floor(red); green = Math.floor(green); blue = Math.floor(blue);
+  var rgb = (red << 16) | (green << 8) | blue;
+  if (red < 0x10) return '#' + (0x1000000 | rgb).toString(16).substr(1);
+  return '#' + rgb.toString(16);
+}
+</script>
+</body>
 </html>
